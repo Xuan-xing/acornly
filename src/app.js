@@ -16,7 +16,18 @@ const dialog = document.querySelector('dialog');
 const status = document.querySelector('#status');
 const useEnglish = /^en\b/i.test(navigator.language);
 let repository, state = rules.freshState(), syncState = freshSyncState();
-let page = 'board', aiMode = 'manual', apiKey = '';
+const sessionKeyName = 'acornly-gemini-key:' + storageScope;
+let page = 'board', aiMode = 'manual', apiKey = '', rememberKeyInSession = false;
+try {
+  const savedKey = isSecureContext ? (sessionStorage.getItem(sessionKeyName) || '') : '';
+  if (savedKey) { apiKey = savedKey; rememberKeyInSession = true; aiMode = 'gemini'; }
+} catch {}
+function persistSessionKey() {
+  try {
+    if (rememberKeyInSession && isSecureContext && apiKey) sessionStorage.setItem(sessionKeyName, apiKey);
+    else sessionStorage.removeItem(sessionKeyName);
+  } catch {}
+}
 let aiModel = defaultModel;
 let portraitModel = imageModel;
 let roomLighting = 'auto';
@@ -331,7 +342,16 @@ function boardView() {
     icon('bolt', 15) + '<input id="quick-capture" type="text" maxlength="160" autocomplete="off" value="' + esc(quickDraft) + '" placeholder="' +
     esc(t('quickCapturePlaceholder')) + '"></div>' +
     '<button type="submit" class="primary compact">' + icon('plus', 14) + '<span>' + t('quickCaptureSubmit') + '</span></button>' +
-    '</form><div id="quick-preview" class="quick-preview" aria-live="polite"></div></section>' +
+    '</form><div id="quick-preview" class="quick-preview" aria-live="polite"></div>' +
+    '<div class="quick-templates" aria-label="' + esc(t('quickTemplatesLabel')) + '">' +
+    '<span class="tag-quick-label">' + t('quickTemplatesLabel') + '</span>' +
+    [
+      ['tplReport', lang() === 'en' ? 'Assignment #school +3d !' : '課業報告 #課業 3天後 !'],
+      ['tplQuiz', lang() === 'en' ? 'Weekly quiz #school tomorrow ! @weekly' : '每週小考 #課業 明天 ! @每週'],
+      ['tplErrand', lang() === 'en' ? 'Errand #life tomorrow' : '生活採買 #生活 明天'],
+      ['tplAdmin', lang() === 'en' ? 'Email / admin #admin today' : '寄信／行政 #行政 今天'],
+    ].map(([key, text]) => '<button type="button" class="chip-btn" data-action="use-template" data-value="' + esc(text) + '">' + esc(t(key)) + '</button>').join('') +
+    '</div></section>' +
     '<div class="board-filters-wrap"><div class="board-filters" role="search" aria-label="' + t('findTasks') + '"><div><label for="task-search">' +
     t('searchTasks') + '</label><div class="search-input-wrap">' + icon('search', 15) +
     '<input id="task-search" type="search" maxlength="120" placeholder="' + t('searchHint') +
@@ -535,7 +555,8 @@ function historyView() {
         '<span class="badge soft-muted">' + t(completion.place) + '</span>' +
         '<span class="badge ' + (completion.reward === 'food' ? 'soft-terracotta' : 'soft-muted') + '">' +
         icon(completion.reward, 13) + ' ' + t(completion.reward) + '</span></div>' + thumb +
-        '</div><div class="actions">' + actButton('edit', 'edit', event.id, 'quiet compact', { iconName: 'edit' }) +
+        '</div><div class="actions">' + actButton('duplicate', 'duplicateTask', event.id, 'quiet compact', { iconName: 'plus' }) +
+        actButton('edit', 'edit', event.id, 'quiet compact', { iconName: 'edit' }) +
         actButton('photo', 'managePhoto', event.id, 'secondary compact', { iconName: 'photo' }) + '</div></li>';
     }).join('') + '</ul>' : '<p class="muted">' + t('historyEmpty') + '</p>') + '</section>';
 }
@@ -599,6 +620,7 @@ function syncSettingsPanel() {
             button('sync-signin', 'syncSignIn', { iconName: 'cloud', disabled: syncing })
           : button('sync-signin', 'syncSignIn', { kind: 'primary', iconName: 'cloud', disabled: syncing }))
         : button('sync-now', 'syncNow', { kind: 'primary', iconName: 'sync', disabled: syncing })) +
+      button('sync-copy-link', 'syncCopyLink', { kind: 'secondary', iconName: 'cloud' }) +
       button('sync-disconnect', 'syncDisconnect', { kind: 'quiet' }) +
       '</div>'
     ) : '') +
@@ -626,6 +648,8 @@ function settingsView() {
     (aiMode === 'gemini' && !isSecureContext ? '<p class="help">' + t('secureKey') + '</p>' : '') +
     (aiMode === 'gemini' && isSecureContext ? '<label for="api-key">' + t('apiKey') + '</label><input id="api-key" type="password"' +
       ' autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="key-note">' +
+      '<label class="checkbox-row"><input id="api-key-session" type="checkbox"' + (rememberKeyInSession ? ' checked' : '') +
+      '><span>' + t('rememberKeySession') + '</span></label>' +
       '<p id="key-note" class="muted help">' + t('keyHint') + '</p>' + button('key-clear', 'clearKey') +
       '<label for="ai-model">' + t('aiModelLabel') + '</label><input id="ai-model" type="text" maxlength="79"' +
       ' autocapitalize="none" spellcheck="false" placeholder="' + defaultModel + '">' +
@@ -1040,13 +1064,16 @@ function allUsedTags() {
   return [...map.values()].sort((a, b) => a.localeCompare(b, lang())).slice(0, 8);
 }
 
-function editEvent(task, preset = null) {
+function editEvent(task, preset = null, template = null) {
   const today = rules.localDate();
   const defaults = preset === 'q1' ? { important: true, due: today, days: 3 }
     : preset === 'q2' ? { important: true, due: addDays(today, 7), days: 3 }
     : preset === 'q3' ? { important: false, due: today, days: 3 }
     : { important: false, due: '', days: 3 };
-  const old = task ?? { title: '', details: '', ...defaults, changes: [], tags: [] };
+  const old = task ?? (template ? {
+    title: template.title, details: template.details, important: template.important,
+    due: '', days: template.days, tags: [...template.tags], repeat: template.repeat ?? 'none', changes: [],
+  } : { title: '', details: '', ...defaults, changes: [], tags: [] });
   const changes = old.changes.length ? '<details class="changes"><summary>' + t('changes') + '</summary><ul>' +
     old.changes.slice().reverse().map(change => '<li>' + esc(labelDate(change.at.slice(0, 10))) + ' · ' +
       esc(t('changeLine', {
@@ -1864,6 +1891,18 @@ function handleAction(action, task, value, idAttr) {
   switch (action) {
     case 'new': editEvent(); break;
     case 'new-in': editEvent(null, value); break;
+    case 'duplicate': if (task) editEvent(null, null, task); break;
+    case 'use-template': {
+      quickDraft = value || '';
+      const qInput = main.querySelector('#quick-capture');
+      if (qInput) {
+        qInput.value = quickDraft;
+        renderQuickPreview(quickDraft);
+        qInput.focus();
+        try { qInput.setSelectionRange(quickDraft.length, quickDraft.length); } catch {}
+      }
+      break;
+    }
     case 'view': if (task && !task.trashedAt && !task.completion) viewTask(task); break;
     case 'quick-tag': {
       filters.tag = filters.tag === value ? '' : value;
@@ -2026,7 +2065,17 @@ function handleAction(action, task, value, idAttr) {
       }
       break;
     case 'export': exportBackup(); break;
-    case 'key-clear': apiKey = ''; syncAiFields(); say('keyCleared'); break;
+    case 'key-clear': apiKey = ''; rememberKeyInSession = false; persistSessionKey(); syncAiFields(); renderPage(); say('keyCleared'); break;
+    case 'sync-copy-link':
+      (async () => {
+        try {
+          const link = encodePairingLink(syncState.config);
+          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(link);
+          else window.prompt(t('syncCopyLink'), link);
+          say('syncLinkCopied');
+        } catch (error) { report(error); }
+      })();
+      break;
     case 'open-conflicts': openConflictsDialog(); break;
     case 'resolve-date': resolveDateConflict(idAttr, value); break;
     case 'resolve-photo': resolvePhotoConflict(idAttr, value); break;
@@ -2287,7 +2336,7 @@ main.addEventListener('dragend', () => {
 main.addEventListener('input', event => {
   if (event.target.id === 'quick-capture') { quickDraft = event.target.value; renderQuickPreview(quickDraft); }
   if (event.target.id === 'task-search') { filters.search = event.target.value; refreshBoardFilters(); }
-  if (event.target.id === 'api-key' && isSecureContext) apiKey = event.target.value.trim();
+  if (event.target.id === 'api-key' && isSecureContext) { apiKey = event.target.value.trim(); persistSessionKey(); }
   if (event.target.id === 'ai-model') aiModel = event.target.value.trim();
   if (event.target.id === 'portrait-model') portraitModel = event.target.value.trim();
   if (event.target.id === 'sync-endpoint') saveSyncConfigPatch({ endpoint: event.target.value.trim() }, true);
@@ -2304,9 +2353,13 @@ main.addEventListener('change', event => {
     document.querySelector('#history-period')?.focus({ preventScroll: true });
   }
   if (event.target.id === 'tag-filter') { filters.tag = event.target.value; refreshBoardFilters(); }
+  if (event.target.id === 'api-key-session') {
+    rememberKeyInSession = Boolean(event.target.checked);
+    persistSessionKey();
+  }
   if (event.target.id === 'ai-mode') {
     aiMode = event.target.value;
-    if (aiMode !== 'gemini') apiKey = '';
+    if (aiMode !== 'gemini') { apiKey = ''; rememberKeyInSession = false; persistSessionKey(); }
     renderPage();
     document.querySelector('#ai-mode')?.focus();
   }
@@ -2349,8 +2402,63 @@ function whenVisible() {
   }).catch(error => report(error));
 }
 
+function encodePairingLink(cfg) {
+  const endpoint = validateEndpoint(cfg?.endpoint);
+  const payload = {
+    mode: cfg.mode === 'supabase' ? 'supabase' : 'custom',
+    endpoint,
+    account: cfg.account || '',
+    anonKey: cfg.anonKey || '',
+    email: cfg.email || '',
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return location.origin + location.pathname + '#sync=' + b64;
+}
+
+async function consumePairingHash() {
+  if (!location.hash.startsWith('#sync=')) return false;
+  const raw = location.hash.slice(6);
+  try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+  try {
+    const pad = raw.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(pad + '==='.slice((pad.length + 3) % 4));
+    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (!['supabase', 'custom'].includes(parsed?.mode)) return false;
+    const endpoint = validateEndpoint(parsed.endpoint);
+    await saveSyncConfigPatch({
+      mode: parsed.mode,
+      endpoint,
+      account: typeof parsed.account === 'string' ? parsed.account.trim().slice(0, 80) : '',
+      anonKey: typeof parsed.anonKey === 'string' ? parsed.anonKey.trim() : '',
+      email: typeof parsed.email === 'string' ? parsed.email.trim() : '',
+    }, true);
+    page = 'settings';
+    render();
+    say('syncLinkApplied');
+    const focusTarget = parsed.mode === 'supabase' ? '#sync-password' : '[data-action="sync-now"]';
+    main.querySelector(focusTarget)?.focus();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function flushPendingSync() {
+  if (!repository || busy || syncing || !syncEnabled() || !navigator.onLine) return;
+  if (!syncState.outbox?.length) return;
+  triggerSync(false);
+}
+
 sync?.addEventListener('message', whenVisible);
-document.addEventListener('visibilitychange', whenVisible);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushPendingSync();
+  else whenVisible();
+});
+window.addEventListener('pagehide', flushPendingSync);
 window.addEventListener('focus', whenVisible);
 dialog.addEventListener('close', whenVisible);
 setInterval(() => {
@@ -2385,7 +2493,8 @@ try {
   state = initial;
   syncState = initialSync;
   render();
-  if (syncEnabled() && navigator.onLine) triggerSync(false);
+  const paired = await consumePairingHash();
+  if (!paired && syncEnabled() && navigator.onLine) triggerSync(false);
 } catch {
   repository = null;
   main.textContent = t('storageUnavailable');

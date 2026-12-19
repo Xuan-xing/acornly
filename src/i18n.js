@@ -366,7 +366,17 @@ const messages = {
   "repeatSpawned": ["並已排入下一期（{date}）。", "Next occurrence scheduled ({date})."],
   "swipeComplete": ["左滑完成", "Swipe to finish"],
   "swipeRelease": ["放開立即完成", "Release to finish"],
-  "dragMove": ["拖拉移至其他象限", "Drag to move quadrant"]
+  "dragMove": ["拖拉移至其他象限", "Drag to move quadrant"],
+  "syncCopyLink": ["複製新裝置配對連結", "Copy pairing link"],
+  "syncLinkCopied": ["已複製配對連結（不含密碼），在新裝置開啟即可自動帶入設定。", "Pairing link copied (no password). Open it on another device to prefill settings."],
+  "syncLinkApplied": ["已匯入同步連線設定，輸入密碼即可登入同步。", "Sync settings prefilled. Enter your password to sign in and sync."],
+  "duplicateTask": ["再建一筆", "Create again"],
+  "quickTemplatesLabel": ["常用範本：", "Templates:"],
+  "tplReport": ["課業報告", "Assignment"],
+  "tplQuiz": ["每週小考", "Weekly quiz"],
+  "tplErrand": ["生活採買", "Errand"],
+  "tplAdmin": ["寄信／行政", "Email / admin"],
+  "rememberKeySession": ["僅在本次瀏覽器工作階段記住（關閉分頁即清除，絕不寫入備份）", "Remember for this tab session only (cleared on close, never backed up)"]
 };
 
 export function translate(lang, key, replacements = {}) {

@@ -282,20 +282,39 @@ try {
   })()`);
   await devA.wait('!document.querySelector("dialog").open && !(' + q('.q4') + '?.textContent.includes("左滑快速完成測試"))');
 
-  // Verify storage usage meter in settings + page-enter transition class
+  // Verify quick template chip populates #quick-capture
+  await click(devA, '[data-action="use-template"]');
+  await devA.wait(q('#quick-capture') + '.value.length > 0');
+
+  // Verify History "Create again" (duplicate) pre-fills New Event dialog with empty due date
+  await click(devA, '[data-page="history"]');
+  await devA.wait('!!' + q('[data-action="duplicate"]'));
+  await click(devA, '[data-action="duplicate"]');
+  await devA.wait('document.querySelector("dialog").open && ' + q('#task-title') + '.value.length > 0 && ' + q('#task-due') + '.value === ""');
+  await click(devA, '.dialog-actions [data-action="dismiss"]');
+  await devA.wait('!document.querySelector("dialog").open');
+
+  // Verify storage usage meter + pairing link button + sessionStorage Gemini key option in settings
   await click(devA, '[data-page="settings"]');
-  await devA.wait('!!' + q('.storage-meter') + ' && document.querySelector("main").classList.contains("page-enter")');
+  await devA.wait('!!' + q('.storage-meter') + ' && !!' + q('[data-action="sync-copy-link"]') + ' && document.querySelector("main").classList.contains("page-enter")');
+  await setVal(devA, '#ai-mode', 'gemini');
+  await devA.wait('!!' + q('#api-key-session'));
+  await setVal(devA, '#api-key', 'AIzaTestSessionKey123');
+  await click(devA, '#api-key-session');
+  assert.equal(await devA.js('Object.values(sessionStorage).includes("AIzaTestSessionKey123")'), true, 'Gemini key should persist in sessionStorage when checked');
+  await click(devA, '[data-action="key-clear"]');
+  assert.equal(await devA.js('Object.values(sessionStorage).includes("AIzaTestSessionKey123")'), false, 'Clearing key must remove it from sessionStorage');
 
   // 6. Check iPad portrait & mobile iPhone 390px layout & non-clipped Pet Room bubble + screenshots
   await viewport(devA, 820, 1180);
   await click(devA, '[data-page="board"]');
   await devA.wait(q('main') + '.textContent.includes("期末專案報告")');
-  assert.equal(await devA.js('document.documentElement.scrollWidth === innerWidth'), true, 'No horizontal overflow on 820px iPad');
+  assert.equal(await devA.js('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'No horizontal overflow on 820px iPad');
   await shot(devA, 'board-ipad-820.png');
 
   await viewport(devA, 390, 844);
   await devA.wait(q('main') + '.textContent.includes("期末專案報告")');
-  assert.equal(await devA.js('document.documentElement.scrollWidth === innerWidth'), true, 'No horizontal overflow on 390px board');
+  assert.equal(await devA.js('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'No horizontal overflow on 390px board');
   await shot(devA, 'board-mobile-390.png');
 
   await click(devA, '[data-page="pet"]');

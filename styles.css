@@ -1007,6 +1007,20 @@ fieldset { border: 0; padding: 0; margin: 0; }
 }
 .conflict-card p { font-size: 0.9rem; margin-bottom: 10px; }
 
+.quick-templates {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-top: 8px;
+}
+.checkbox-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin: 8px 0 4px; font-weight: 500; font-size: 0.86rem; color: var(--muted); cursor: pointer;
+}
+.checkbox-row input[type="checkbox"] {
+  width: 17px; height: 17px; min-height: 17px; margin-top: 2px; flex: none;
+  accent-color: var(--green);
+}
+.sync-actions { margin-top: 12px; }
+
 /* Responsive Layouts */
 @media (max-width: 900px) {
   .task-drag-grip { display: none; }
