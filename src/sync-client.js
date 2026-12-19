@@ -8,7 +8,8 @@ export function validateEndpoint(raw) {
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLocal)) {
     throw new Error('syncBadEndpoint');
   }
-  return url.origin + url.pathname.replace(/\/+$/, '');
+  const cleanPath = url.pathname.replace(/\/(rest|auth|storage)\/v1\/?$/i, '').replace(/\/+$/, '');
+  return url.origin + cleanPath;
 }
 
 async function fetchJson(url, options = {}, timeoutMs = 12_000) {
@@ -17,7 +18,12 @@ async function fetchJson(url, options = {}, timeoutMs = 12_000) {
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
     if (response.status === 401 || response.status === 403) throw new Error('syncAuthFailed');
-    if (!response.ok) throw new Error('syncFailed');
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      console.warn('[Acornly sync]', response.status, url, text.slice(0, 240));
+      if (response.status === 400 && url.includes('/auth/v1/token')) throw new Error('syncAuthFailed');
+      throw new Error('syncFailed');
+    }
     return await response.json();
   } catch (error) {
     if (error.message === 'syncAuthFailed' || error.message === 'syncBadEndpoint') throw error;
@@ -36,7 +42,29 @@ export async function supabaseSignIn({ endpoint, anonKey, email, password }) {
     body: JSON.stringify({ email, password }),
   });
   if (!data?.access_token) throw new Error('syncAuthFailed');
-  return { accessToken: data.access_token, userId: data.user?.id ?? email };
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token || '',
+    expiresAt: Date.now() + Math.max(60, Number(data.expires_in || 3600) - 60) * 1000,
+    userId: data.user?.id ?? email,
+  };
+}
+
+export async function supabaseRefresh({ endpoint, anonKey, refreshToken }) {
+  const base = validateEndpoint(endpoint);
+  if (!anonKey || !refreshToken) throw new Error('syncAuthFailed');
+  const data = await fetchJson(base + '/auth/v1/token?grant_type=refresh_token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: anonKey },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  if (!data?.access_token) throw new Error('syncAuthFailed');
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token || refreshToken,
+    expiresAt: Date.now() + Math.max(60, Number(data.expires_in || 3600) - 60) * 1000,
+    userId: data.user?.id ?? '',
+  };
 }
 
 function makeTransport(config, accessToken) {

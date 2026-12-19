@@ -8,7 +8,7 @@ import { calendarFile, defaultReminderTime, reminderDay, reminderFile, validRemi
 import { svgIcon } from './icons.js';
 import { animateRoomProp, LIGHTING_MODES, playFeedAnimation, renderPetRoomScene, showRoomBubble } from './scene.js';
 import { createOp, freshSyncState, hashDataUrl, reconcileReplica, resetSyncAfterRestore } from './sync-engine.js';
-import { runSyncCycle, supabaseSignIn, validateEndpoint } from './sync-client.js';
+import { runSyncCycle, supabaseRefresh, supabaseSignIn, validateEndpoint } from './sync-client.js';
 import { parseQuickInput } from './quick-parse.js';
 
 const main = document.querySelector('main');
@@ -20,7 +20,26 @@ let page = 'board', aiMode = 'manual', apiKey = '';
 let aiModel = defaultModel;
 let portraitModel = imageModel;
 let roomLighting = 'auto';
-let syncAccessToken = '';
+const syncSessionKey = 'acornly-sync-session:' + storageScope;
+function loadSyncSession() {
+  try { return JSON.parse(localStorage.getItem(syncSessionKey) || 'null') || {}; } catch { return {}; }
+}
+function saveSyncSession(session) {
+  syncAccessToken = session?.accessToken || '';
+  syncRefreshToken = session?.refreshToken || '';
+  syncTokenExpiresAt = Number(session?.expiresAt || 0);
+  try {
+    if (syncAccessToken || syncRefreshToken) {
+      localStorage.setItem(syncSessionKey, JSON.stringify({
+        accessToken: syncAccessToken, refreshToken: syncRefreshToken, expiresAt: syncTokenExpiresAt,
+      }));
+    } else localStorage.removeItem(syncSessionKey);
+  } catch {}
+}
+const savedSession = loadSyncSession();
+let syncAccessToken = savedSession.accessToken || '';
+let syncRefreshToken = savedSession.refreshToken || '';
+let syncTokenExpiresAt = Number(savedSession.expiresAt || 0);
 let syncPassword = '';
 let syncing = false, syncLastError = false, syncBackoffMs = 2000, syncRetryTimer = null;
 let syncConfigChain = Promise.resolve();
@@ -1543,8 +1562,37 @@ async function triggerSync(interactive = false) {
   let shouldRerenderSettings = interactive;
   try {
     const [{ state: curState }, { syncState: curSync }] = await Promise.all([repository.read(), repository.readSync()]);
+    if (curSync.config?.mode === 'supabase') {
+      if ((!syncAccessToken || (syncTokenExpiresAt && Date.now() >= syncTokenExpiresAt)) && syncRefreshToken) {
+        try {
+          const refreshed = await supabaseRefresh({
+            endpoint: curSync.config.endpoint, anonKey: curSync.config.anonKey, refreshToken: syncRefreshToken,
+          });
+          saveSyncSession(refreshed);
+        } catch {
+          saveSyncSession(null);
+        }
+      }
+      if (!syncAccessToken) {
+        if (interactive) report(new Error('syncAuthFailed'));
+        return;
+      }
+    }
     const sentOpIds = new Set((curSync.outbox ?? []).map(op => op.opId));
-    const result = await runSyncCycle({ state: curState, syncState: curSync, accessToken: syncAccessToken });
+    let result;
+    try {
+      result = await runSyncCycle({ state: curState, syncState: curSync, accessToken: syncAccessToken });
+    } catch (err) {
+      if (err?.message === 'syncAuthFailed' && curSync.config?.mode === 'supabase' && syncRefreshToken) {
+        const refreshed = await supabaseRefresh({
+          endpoint: curSync.config.endpoint, anonKey: curSync.config.anonKey, refreshToken: syncRefreshToken,
+        });
+        saveSyncSession(refreshed);
+        result = await runSyncCycle({ state: curState, syncState: curSync, accessToken: syncAccessToken });
+      } else {
+        throw err;
+      }
+    }
 
     // Atomically merge any local outbox ops / media created while the network sync was in flight
     let hadInFlight = false;
@@ -1939,7 +1987,7 @@ function handleAction(action, task, value, idAttr) {
           const auth = await supabaseSignIn({
             endpoint: cfg.endpoint, anonKey: cfg.anonKey, email: cfg.email, password: syncPassword,
           });
-          syncAccessToken = auth.accessToken;
+          saveSyncSession(auth);
           syncPassword = '';
           if (!cfg.account) await saveSyncConfigPatch({ account: auth.userId }, false);
           await triggerSync(true);
@@ -1948,7 +1996,7 @@ function handleAction(action, task, value, idAttr) {
       break;
     case 'sync-disconnect':
       clearTimeout(syncRetryTimer);
-      syncAccessToken = '';
+      saveSyncSession(null);
       syncPassword = '';
       saveSyncConfigPatch({ mode: 'off' }, true).then(() => { render(); say('localFooter'); });
       break;
