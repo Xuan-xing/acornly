@@ -12,22 +12,36 @@ export function validateEndpoint(raw) {
   return url.origin + cleanPath;
 }
 
+function syncError(code, detail = '') {
+  const err = new Error(code);
+  if (detail) err.detail = String(detail).slice(0, 220);
+  return err;
+}
+
 async function fetchJson(url, options = {}, timeoutMs = 12_000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
-    if (response.status === 401 || response.status === 403) throw new Error('syncAuthFailed');
     if (!response.ok) {
       const text = await response.text().catch(() => '');
-      console.warn('[Acornly sync]', response.status, url, text.slice(0, 240));
-      if (response.status === 400 && url.includes('/auth/v1/token')) throw new Error('syncAuthFailed');
-      throw new Error('syncFailed');
+      let reason = text;
+      try {
+        const parsed = JSON.parse(text);
+        reason = parsed.error_description || parsed.message || parsed.msg || parsed.hint || parsed.error || text;
+      } catch {}
+      const detail = 'HTTP ' + response.status + ' (' + new URL(url).pathname + '): ' + String(reason || response.statusText).slice(0, 160);
+      console.warn('[Acornly sync]', detail);
+      if (response.status === 401 || response.status === 403) throw syncError('syncAuthFailed', detail);
+      if (response.status === 400 && url.includes('/auth/v1/token')) throw syncError('syncAuthFailed', detail);
+      throw syncError('syncFailed', detail);
     }
     return await response.json();
   } catch (error) {
-    if (error.message === 'syncAuthFailed' || error.message === 'syncBadEndpoint') throw error;
-    throw new Error('syncFailed');
+    if (error.message === 'syncAuthFailed' || error.message === 'syncBadEndpoint' || error.message === 'syncFailed') throw error;
+    const detail = (error?.name || 'Error') + ': ' + (error?.message || String(error));
+    console.warn('[Acornly sync]', detail);
+    throw syncError('syncFailed', detail);
   } finally {
     clearTimeout(timer);
   }
@@ -35,13 +49,16 @@ async function fetchJson(url, options = {}, timeoutMs = 12_000) {
 
 export async function supabaseSignIn({ endpoint, anonKey, email, password }) {
   const base = validateEndpoint(endpoint);
-  if (!anonKey || !email || !password) throw new Error('syncAuthFailed');
+  if (!anonKey || !email || !password) {
+    const missing = [!anonKey && 'API Key', !email && 'Email', !password && 'Password'].filter(Boolean).join(', ');
+    throw syncError('syncAuthFailed', 'Missing: ' + missing);
+  }
   const data = await fetchJson(base + '/auth/v1/token?grant_type=password', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: anonKey },
     body: JSON.stringify({ email, password }),
   });
-  if (!data?.access_token) throw new Error('syncAuthFailed');
+  if (!data?.access_token) throw syncError('syncAuthFailed', 'No access_token returned');
   return {
     accessToken: data.access_token,
     refreshToken: data.refresh_token || '',

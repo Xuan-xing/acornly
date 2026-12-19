@@ -41,7 +41,7 @@ let syncAccessToken = savedSession.accessToken || '';
 let syncRefreshToken = savedSession.refreshToken || '';
 let syncTokenExpiresAt = Number(savedSession.expiresAt || 0);
 let syncPassword = '';
-let syncing = false, syncLastError = false, syncBackoffMs = 2000, syncRetryTimer = null;
+let syncing = false, syncLastError = false, syncLastDetail = '', syncBackoffMs = 2000, syncRetryTimer = null;
 let syncConfigChain = Promise.resolve();
 let busy = false, offlineReady = false, workerFailed = false, readingImport = false;
 let cancelDialogWork = null;
@@ -67,7 +67,10 @@ const errors = new Set([
   'petNameError', 'petLookError', 'imageNetwork', 'imageReply', 'imageTimeout', 'secureKey', 'calendarDate', 'invalidTags',
   'syncBadEndpoint', 'syncAuthFailed', 'syncFailed',
 ]);
-const errorText = error => t(errors.has(error?.message) ? error.message : 'genericError');
+const errorText = error => {
+  const base = t(errors.has(error?.message) ? error.message : 'genericError');
+  return error?.detail ? base + ' (' + error.detail + ')' : base;
+};
 const labelDate = day => day ? new Intl.DateTimeFormat(lang(), {
   timeZone: 'UTC', dateStyle: 'medium',
 }).format(rules.dayNumber(day) * rules.DAY_MS) : t('noDate');
@@ -582,7 +585,8 @@ function syncSettingsPanel() {
       '<span class="badge soft-muted">' + esc(t('syncDeviceShort', { id: String(syncState.deviceId || '').slice(0, 8) })) + '</span>' +
       (lastSyncStr ? '<span class="badge soft-green">' + esc(t('syncLastTime', { time: lastSyncStr })) + '</span>' : '') +
       (conflicts > 0 ? button('open-conflicts', 'syncResolve', { kind: 'primary compact', iconName: 'alert' }) : '') +
-      '</div><div class="actions sync-actions">' +
+      '</div>' + (syncLastDetail ? '<p class="form-error" role="status">' + esc(syncLastDetail) + '</p>' : '') +
+      '<div class="actions sync-actions">' +
       (mode === 'supabase'
         ? (syncAccessToken
           ? button('sync-now', 'syncNow', { kind: 'primary', iconName: 'sync', disabled: syncing }) +
@@ -1621,6 +1625,7 @@ async function triggerSync(interactive = false) {
     state = saved.state;
     syncState = saved.syncState;
     syncLastError = false;
+    syncLastDetail = '';
     syncBackoffMs = 2000;
     shouldRerenderSettings = interactive || result.changed || hadInFlight;
     if ((result.changed || hadInFlight || interactive) && !dialog.open) render();
@@ -1631,6 +1636,8 @@ async function triggerSync(interactive = false) {
     }
   } catch (error) {
     syncLastError = true;
+    syncLastDetail = error?.detail || (errors.has(error?.message) ? '' : (error?.message || String(error)));
+    console.error('[Acornly sync]', error, syncLastDetail);
     shouldRerenderSettings = interactive;
     if (interactive) report(error);
     const jitter = Math.floor(Math.random() * 600);
@@ -2005,15 +2012,24 @@ function handleAction(action, task, value, idAttr) {
             endpoint: cfg.endpoint, anonKey: cfg.anonKey, email: cfg.email, password: pwd,
           });
           saveSyncSession(auth);
+          syncLastDetail = '';
           syncPassword = '';
           if (!cfg.account) await saveSyncConfigPatch({ account: auth.userId }, false);
           await triggerSync(true);
-        } catch (error) { report(error); }
+        } catch (error) {
+          syncLastError = true;
+          syncLastDetail = error?.detail || (errors.has(error?.message) ? '' : (error?.message || String(error)));
+          console.error('[Acornly sync signin]', error, syncLastDetail);
+          report(error);
+          if (page === 'settings' && !dialog.open) renderPage();
+        }
       })();
       break;
     case 'sync-disconnect':
       clearTimeout(syncRetryTimer);
       saveSyncSession(null);
+      syncLastError = false;
+      syncLastDetail = '';
       syncPassword = '';
       saveSyncConfigPatch({ mode: 'off' }, true).then(() => { render(); say('localFooter'); });
       break;
