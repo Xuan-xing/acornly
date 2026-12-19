@@ -166,7 +166,14 @@ function hydratePortrait(portraitRef, mediaMap) {
  * and local client reconciliation.
  * Returns { status: 'accepted' | 'duplicate' | 'rejected' | 'conflict', reason?, conflict?, eventRev? }
  */
+function normIso(value) {
+  if (typeof value !== 'string' || !value) return new Date().toISOString();
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : new Date().toISOString();
+}
+
 export function applyOpAtomic(state, meta, op, mediaMap = {}) {
+  const opAt = normIso(op.at);
   const applied = ensureAppliedSet(meta);
   if (applied.has(op.opId)) {
     return { status: 'duplicate', reason: 'duplicateOp' };
@@ -194,15 +201,15 @@ export function applyOpAtomic(state, meta, op, mediaMap = {}) {
         due: p.due ?? '',
         days: Number(p.days ?? 3),
         tags: Array.isArray(p.tags) ? [...p.tags] : [],
-        createdAt: p.createdAt ?? op.at,
-        changes: Array.isArray(p.changes) ? clone(p.changes) : [],
-        trashedAt: p.trashedAt ?? null,
-        completion: p.completion ? clone(p.completion) : null,
+        createdAt: normIso(p.createdAt ?? opAt),
+        changes: Array.isArray(p.changes) ? p.changes.map(c => ({ ...clone(c), at: normIso(c.at) })) : [],
+        trashedAt: p.trashedAt ? normIso(p.trashedAt) : null,
+        completion: p.completion ? { ...clone(p.completion), at: normIso(p.completion.at) } : null,
         photo: p.photoRef ? hydratePhoto(p.photoRef, mediaMap) : (p.photo ?? null),
       };
       if (p.repeat && p.repeat !== 'none') ev.repeat = p.repeat;
       state.events.push(ev);
-      setEventRev(meta, id, 1, op.at);
+      setEventRev(meta, id, 1, opAt);
       recordApplied(meta, op.opId);
       return { status: 'accepted', eventRev: 1 };
     }
@@ -241,7 +248,7 @@ export function applyOpAtomic(state, meta, op, mediaMap = {}) {
 
       if ((p.due !== undefined && p.due !== ev.due) || (p.days !== undefined && p.days !== ev.days)) {
         ev.changes.push({
-          at: op.at,
+          at: opAt,
           oldDue: ev.due,
           due: p.due ?? ev.due,
           oldDays: ev.days,
@@ -291,7 +298,7 @@ export function applyOpAtomic(state, meta, op, mediaMap = {}) {
         return { status: 'rejected', reason: 'alreadyCompleted', conflict };
       }
       const p = op.payload;
-      ev.completion = clone(p.completion);
+      ev.completion = { ...clone(p.completion), at: normIso(p.completion?.at ?? opAt) };
       if (p.photoRef) {
         const photo = hydratePhoto(p.photoRef, mediaMap);
         if (photo) ev.photo = photo;
@@ -322,9 +329,9 @@ export function applyOpAtomic(state, meta, op, mediaMap = {}) {
       const ev = findEvent(id);
       if (!ev) return { status: 'rejected', reason: 'missingEvent' };
       if (ev.completion) return { status: 'rejected', reason: 'completedProtected' };
-      ev.trashedAt = op.payload.trashedAt ?? op.at;
+      ev.trashedAt = normIso(op.payload.trashedAt ?? opAt);
       const nextRev = getEventRev(meta, id) + 1;
-      setEventRev(meta, id, nextRev, op.at);
+      setEventRev(meta, id, nextRev, opAt);
       recordApplied(meta, op.opId);
       return { status: 'accepted', eventRev: nextRev };
     }
