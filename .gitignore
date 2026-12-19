@@ -1,0 +1,10 @@
+.local-qa/
+__pycache__/
+.env
+.env.*
+*.local
+pet-quadrant-*.json
+release/
+*.key
+*.pem
+*.pfx
