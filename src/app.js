@@ -582,10 +582,13 @@ function syncSettingsPanel() {
       '<span class="badge soft-muted">' + esc(t('syncDeviceShort', { id: String(syncState.deviceId || '').slice(0, 8) })) + '</span>' +
       (lastSyncStr ? '<span class="badge soft-green">' + esc(t('syncLastTime', { time: lastSyncStr })) + '</span>' : '') +
       (conflicts > 0 ? button('open-conflicts', 'syncResolve', { kind: 'primary compact', iconName: 'alert' }) : '') +
-      '</div><div class="actions" style="margin-top:12px">' +
-      (mode === 'supabase' ? button('sync-signin', 'syncSignIn', { kind: 'primary', iconName: 'cloud', disabled: syncing }) :
-        button('sync-now', 'syncNow', { kind: 'primary', iconName: 'sync', disabled: syncing })) +
-      (mode === 'supabase' && syncAccessToken ? button('sync-now', 'syncNow', { iconName: 'sync', disabled: syncing }) : '') +
+      '</div><div class="actions sync-actions">' +
+      (mode === 'supabase'
+        ? (syncAccessToken
+          ? button('sync-now', 'syncNow', { kind: 'primary', iconName: 'sync', disabled: syncing }) +
+            button('sync-signin', 'syncSignIn', { iconName: 'cloud', disabled: syncing })
+          : button('sync-signin', 'syncSignIn', { kind: 'primary', iconName: 'cloud', disabled: syncing }))
+        : button('sync-now', 'syncNow', { kind: 'primary', iconName: 'sync', disabled: syncing })) +
       button('sync-disconnect', 'syncDisconnect', { kind: 'quiet' }) +
       '</div>'
     ) : '') +
@@ -1983,9 +1986,23 @@ function handleAction(action, task, value, idAttr) {
     case 'sync-signin':
       (async () => {
         try {
+          const domEndpoint = main.querySelector('#sync-endpoint')?.value.trim();
+          const domAnonKey = main.querySelector('#sync-anon-key')?.value.trim();
+          const domEmail = main.querySelector('#sync-email')?.value.trim();
+          const domPassword = main.querySelector('#sync-password')?.value || '';
+          const patch = {};
+          if (domEndpoint && domEndpoint !== syncState.config?.endpoint) patch.endpoint = domEndpoint;
+          if (domAnonKey && domAnonKey !== syncState.config?.anonKey) patch.anonKey = domAnonKey;
+          if (domEmail && domEmail !== syncState.config?.email) patch.email = domEmail;
+          if (Object.keys(patch).length) await saveSyncConfigPatch(patch, Boolean(patch.endpoint));
           const cfg = syncState.config;
+          const pwd = domPassword || syncPassword;
+          if (!pwd && (syncAccessToken || syncRefreshToken)) {
+            await triggerSync(true);
+            return;
+          }
           const auth = await supabaseSignIn({
-            endpoint: cfg.endpoint, anonKey: cfg.anonKey, email: cfg.email, password: syncPassword,
+            endpoint: cfg.endpoint, anonKey: cfg.anonKey, email: cfg.email, password: pwd,
           });
           saveSyncSession(auth);
           syncPassword = '';
