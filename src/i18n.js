@@ -363,7 +363,10 @@ const messages = {
   "repeatMonthly": ["每月", "Monthly"],
   "repeatHint": ["設定重複週期時須有截止日期；完成當次發獎後會自動排入下一期。", "Recurring tasks need a due date. Finishing creates the next occurrence automatically."],
   "repeatNextPreview": ["完成後將自動建立下一期（截止 {date}）。", "Next occurrence will be scheduled for {date}."],
-  "repeatSpawned": ["並已排入下一期（{date}）。", "Next occurrence scheduled ({date})."]
+  "repeatSpawned": ["並已排入下一期（{date}）。", "Next occurrence scheduled ({date})."],
+  "swipeComplete": ["左滑完成", "Swipe to finish"],
+  "swipeRelease": ["放開立即完成", "Release to finish"],
+  "dragMove": ["拖拉移至其他象限", "Drag to move quadrant"]
 };
 
 export function translate(lang, key, replacements = {}) {

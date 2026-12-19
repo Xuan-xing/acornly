@@ -255,9 +255,15 @@ function taskCard(task, draggable = false) {
     ? '<span class="repeat-chip">' + icon('repeat', 12) + esc(t(repeatLabelKey(task.repeat))) + '</span>'
     : '';
   const deferLabel = (isOverdue || isToday) ? 'deferTomorrow' : 'deferOneDay';
-  return '<li class="task' + (isOverdue ? ' is-overdue' : '') + '"' +
-    (draggable ? ' draggable="true" data-task-id="' + esc(task.id) + '"' : '') +
-    '><div class="task-body">' +
+  const grip = draggable
+    ? '<span class="task-drag-grip" draggable="true" title="' + esc(t('dragMove')) + '" aria-hidden="true">⋮⋮</span>'
+    : '';
+  return '<li class="task' + (isOverdue ? ' is-overdue' : '') + '" data-swipe-id="' + esc(task.id) + '"' +
+    (draggable ? ' data-task-id="' + esc(task.id) + '"' : '') + '>' +
+    '<div class="task-swipe-bg" aria-hidden="true"><span class="task-swipe-label">' +
+    icon('check', 16) + '<span class="task-swipe-text">' + esc(t('swipeComplete')) + '</span></span></div>' +
+    '<div class="task-surface' + (draggable ? ' has-grip' : '') + '">' + grip +
+    '<div class="task-body">' +
     '<button type="button" class="task-title-btn" data-action="view" data-id="' + esc(task.id) + '">' + esc(task.title) + '</button>' +
     '<div class="task-meta"><small class="' + dateClass + '">' +
     (isOverdue ? icon('alert', 13) : '') + esc(dateText) + '</small>' + repeatChip + taskTags(task, true) + '</div>' +
@@ -265,7 +271,7 @@ function taskCard(task, draggable = false) {
     (task.due ? actButton('defer', deferLabel, task.id, 'icon-btn', { iconName: 'defer', iconOnly: true }) : '') +
     (task.due ? actButton('calendar-options', 'calendarAdd', task.id, 'icon-btn', { iconName: 'calendar', iconOnly: true }) : '') +
     actButton('edit', 'edit', task.id, 'icon-btn', { iconName: 'edit', iconOnly: true }) +
-    actButton('complete', 'complete', task.id, 'done compact', { iconName: 'check' }) + '</div></li>';
+    actButton('complete', 'complete', task.id, 'done compact', { iconName: 'check' }) + '</div></div></li>';
 }
 
 function heroHeadline(tasks) {
@@ -1235,6 +1241,46 @@ function setupAi(form, preview) {
   });
 }
 
+function quickCompleteTask(task) {
+  if (!task || task.completion || task.trashedAt || busy) return;
+  let spawned = null;
+  commitSynced(
+    data => {
+      const reward = rules.completeEvent(data, task.id, null);
+      if (reward) {
+        const doneEv = data.events.find(item => item.id === task.id);
+        spawned = rules.spawnNextOccurrence(data, doneEv);
+      }
+      return reward;
+    },
+    ({ after, result, syncState: s }) => {
+      if (s.config?.mode === 'off' || !result) return;
+      const ev = after.events.find(item => item.id === task.id);
+      if (!ev?.completion) return;
+      s.outbox.push(createOp({
+        deviceId: s.deviceId, kind: 'event.complete', entityId: task.id,
+        baseRev: s.revs?.[task.id]?.rev ?? 0,
+        payload: { completion: ev.completion, photoRef: null },
+      }));
+      if (spawned) {
+        s.outbox.push(createOp({
+          deviceId: s.deviceId, kind: 'event.create', entityId: spawned.id, baseRev: 0, at: spawned.createdAt,
+          payload: {
+            id: spawned.id, title: spawned.title, details: spawned.details, important: spawned.important,
+            due: spawned.due, days: spawned.days, tags: spawned.tags, createdAt: spawned.createdAt,
+            repeat: spawned.repeat,
+          },
+        }));
+      }
+    },
+    reward => {
+      const baseKey = reward === 'food' ? 'earnedFood' : reward === 'fragment' ? 'earnedFragment' : 'alreadyDone';
+      if (spawned) return 'raw:' + t(baseKey) + ' ' + t('repeatSpawned', { date: labelDate(spawned.due) });
+      return baseKey;
+    },
+  );
+}
+
 function managePhoto(task, finishing) {
   const isOverdue = finishing && Boolean(task.due && task.due < rules.localDate());
   const nextDue = finishing && task.repeat ? rules.nextRepeatDue(task.due, task.repeat) : '';
@@ -2044,8 +2090,14 @@ function handleAction(action, task, value, idAttr) {
 
 function switchPage(nextPage) {
   if (!nextPage) return;
+  const changed = page !== nextPage;
   page = nextPage;
   render();
+  if (changed) {
+    main.classList.remove('page-enter');
+    void main.offsetWidth;
+    main.classList.add('page-enter');
+  }
   status.textContent = '';
   main.focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -2106,6 +2158,91 @@ main.addEventListener('submit', event => {
     submitQuickCapture();
   }
 });
+
+// Swipe-left-to-complete gesture on task cards (touch + mouse pointer, skips photo dialog)
+let swipeState = null;
+let suppressSwipeClickUntil = 0;
+
+main.addEventListener('pointerdown', event => {
+  if (busy || dialog.open || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  if (event.target.closest('.task-drag-grip, input, textarea, select')) return;
+  const li = event.target.closest('.task[data-swipe-id]');
+  if (!li) return;
+  const surface = li.querySelector('.task-surface');
+  if (!surface) return;
+  swipeState = {
+    pointerId: event.pointerId,
+    li,
+    surface,
+    bg: li.querySelector('.task-swipe-bg'),
+    label: li.querySelector('.task-swipe-text'),
+    taskId: li.dataset.swipeId,
+    startX: event.clientX,
+    startY: event.clientY,
+    dx: 0,
+    locked: false,
+    aborted: false,
+    width: li.getBoundingClientRect().width || 280,
+  };
+});
+
+main.addEventListener('pointermove', event => {
+  if (!swipeState || event.pointerId !== swipeState.pointerId || swipeState.aborted) return;
+  const dx = event.clientX - swipeState.startX;
+  const dy = event.clientY - swipeState.startY;
+  if (!swipeState.locked) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+      swipeState.aborted = true;
+      return;
+    }
+    if (dx < -14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      swipeState.locked = true;
+      swipeState.li.classList.add('is-swiping');
+      try { swipeState.surface.setPointerCapture(event.pointerId); } catch {}
+    } else {
+      return;
+    }
+  }
+  const clamped = Math.min(0, Math.max(-swipeState.width, dx));
+  swipeState.dx = clamped;
+  swipeState.surface.style.transform = 'translateX(' + Math.round(clamped) + 'px)';
+  const threshold = Math.max(96, swipeState.width * 0.45);
+  const ready = Math.abs(clamped) >= threshold;
+  swipeState.li.classList.toggle('is-swipe-ready', ready);
+  if (swipeState.label) swipeState.label.textContent = t(ready ? 'swipeRelease' : 'swipeComplete');
+});
+
+function endSwipe(event, cancelled = false) {
+  if (!swipeState || event.pointerId !== swipeState.pointerId) return;
+  const cur = swipeState;
+  swipeState = null;
+  if (!cur.locked) return;
+  suppressSwipeClickUntil = Date.now() + 260;
+  cur.li.classList.remove('is-swiping');
+  const threshold = Math.max(96, cur.width * 0.45);
+  const shouldFinish = !cancelled && Math.abs(cur.dx) >= threshold;
+  if (shouldFinish) {
+    cur.li.classList.add('is-swipe-committing');
+    cur.surface.style.transform = 'translateX(-100%)';
+    const targetTask = currentEvent(cur.taskId);
+    setTimeout(() => {
+      if (targetTask) quickCompleteTask(targetTask);
+    }, 170);
+  } else {
+    cur.li.classList.remove('is-swipe-ready');
+    cur.surface.style.transform = '';
+    if (cur.label) cur.label.textContent = t('swipeComplete');
+  }
+}
+
+main.addEventListener('pointerup', event => endSwipe(event, false));
+main.addEventListener('pointercancel', event => endSwipe(event, true));
+main.addEventListener('click', event => {
+  if (Date.now() < suppressSwipeClickUntil) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);
 
 main.addEventListener('dragstart', event => {
   const li = event.target.closest('.task[data-task-id]');

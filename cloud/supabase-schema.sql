@@ -35,6 +35,10 @@ create table if not exists public.acornly_events (
   primary key (user_id, space_id, event_id)
 );
 
+-- Clean up any legacy JSONB 'null' literals stored as non-NULL SQL values
+update public.acornly_events set completion = null where completion = 'null'::jsonb;
+update public.acornly_events set photo_ref = null where photo_ref = 'null'::jsonb;
+
 create table if not exists public.acornly_pet (
   user_id uuid not null references auth.users(id) on delete cascade,
   space_id text not null default 'default',
@@ -150,7 +154,8 @@ begin
       insert into public.acornly_events (user_id, space_id, event_id, rev, title, details, important, due, days, tags, changes, trashed_at, completion, photo_ref)
       values (v_uid, p_space, v_entity_id, 1, v_payload->>'title', coalesce(v_payload->>'details',''), coalesce((v_payload->>'important')::boolean,false),
               coalesce(v_payload->>'due',''), coalesce((v_payload->>'days')::integer,3), coalesce(v_payload->'tags','[]'::jsonb),
-              coalesce(v_payload->'changes','[]'::jsonb), (v_payload->>'trashedAt')::timestamptz, v_payload->'completion', v_payload->'photoRef')
+              coalesce(v_payload->'changes','[]'::jsonb), nullif(v_payload->>'trashedAt','')::timestamptz,
+              nullif(v_payload->'completion', 'null'::jsonb), nullif(v_payload->'photoRef', 'null'::jsonb))
       on conflict do nothing;
     elsif v_kind = 'event.update' then
       select * into v_ev from public.acornly_events where user_id = v_uid and space_id = p_space and event_id = v_entity_id;
@@ -186,21 +191,24 @@ begin
         v_results := v_results || jsonb_build_array(jsonb_build_object('opId', v_op_id, 'status', 'rejected', 'reason', 'deleted'));
         continue;
       end if;
-      if v_ev.completion is not null then
+      if v_ev.completion is not null and jsonb_typeof(v_ev.completion) = 'object' then
         v_results := v_results || jsonb_build_array(jsonb_build_object(
           'opId', v_op_id, 'status', 'rejected', 'reason', 'alreadyCompleted',
-          'conflict', case when v_payload->'photoRef' is not null then jsonb_build_object(
+          'conflict', case when v_payload->'photoRef' is not null and jsonb_typeof(v_payload->'photoRef') = 'object' then jsonb_build_object(
             'id', 'photo-' || v_op_id, 'kind', 'duplicateCompletionPhoto', 'eventId', v_entity_id,
             'title', v_ev.title, 'opId', v_op_id, 'photoRef', v_payload->'photoRef'
           ) else null end
         ));
         continue;
       end if;
-      update public.acornly_events set completion = v_payload->'completion', photo_ref = coalesce(v_payload->'photoRef', photo_ref), rev = rev + 1
+      update public.acornly_events set
+        completion = nullif(v_payload->'completion', 'null'::jsonb),
+        photo_ref = coalesce(nullif(v_payload->'photoRef', 'null'::jsonb), photo_ref),
+        rev = rev + 1
       where user_id = v_uid and space_id = p_space and event_id = v_entity_id;
     elsif v_kind = 'event.delete' then
       select * into v_ev from public.acornly_events where user_id = v_uid and space_id = p_space and event_id = v_entity_id;
-      if found and v_ev.completion is not null then
+      if found and v_ev.completion is not null and jsonb_typeof(v_ev.completion) = 'object' then
         v_results := v_results || jsonb_build_array(jsonb_build_object('opId', v_op_id, 'status', 'rejected', 'reason', 'completedProtected'));
         continue;
       end if;
@@ -209,8 +217,8 @@ begin
     elsif v_kind in ('pet.feed', 'pet.exchange') then
       select * into v_pet from public.acornly_pet where user_id = v_uid and space_id = p_space;
       select
-        count(*) filter (where completion is not null and completion->>'reward' = 'food'),
-        count(*) filter (where completion is not null and completion->>'reward' = 'fragment')
+        count(*) filter (where completion is not null and jsonb_typeof(completion) = 'object' and completion->>'reward' = 'food'),
+        count(*) filter (where completion is not null and jsonb_typeof(completion) = 'object' and completion->>'reward' = 'fragment')
       into v_full, v_frags
       from public.acornly_events where user_id = v_uid and space_id = p_space and deleted_at is null;
       if v_kind = 'pet.feed' and (v_full + v_pet.exchanges - v_pet.feeds) < 1 then

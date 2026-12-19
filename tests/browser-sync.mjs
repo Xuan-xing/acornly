@@ -268,9 +268,23 @@ try {
   assert.equal(quizCopies.length, 2, 'Completing recurring task must spawn next occurrence');
   assert.equal(quizCopies.filter(e => !e.completion).length, 1);
 
-  // Verify storage usage meter in settings
+  // Verify swipe-left-to-complete skips photo dialog and completes task + page-enter transition!
+  await setVal(devA, '#quick-capture', '左滑快速完成測試');
+  await devA.js('document.querySelector("#quick-capture-form").requestSubmit()');
+  await devA.wait(q('.q4') + '.textContent.includes("左滑快速完成測試")');
+  await devA.js(`(() => {
+    const li = [...document.querySelectorAll('.q4 .task[data-swipe-id]')].find(el => el.textContent.includes('左滑快速完成測試'));
+    const surface = li.querySelector('.task-surface');
+    const r = li.getBoundingClientRect();
+    surface.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.right - 16, clientY: r.top + 16 }));
+    surface.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.left + 12, clientY: r.top + 16 }));
+    surface.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: r.left + 12, clientY: r.top + 16 }));
+  })()`);
+  await devA.wait('!document.querySelector("dialog").open && !(' + q('.q4') + '?.textContent.includes("左滑快速完成測試"))');
+
+  // Verify storage usage meter in settings + page-enter transition class
   await click(devA, '[data-page="settings"]');
-  await devA.wait('!!' + q('.storage-meter'));
+  await devA.wait('!!' + q('.storage-meter') + ' && document.querySelector("main").classList.contains("page-enter")');
 
   // 6. Check iPad portrait & mobile iPhone 390px layout & non-clipped Pet Room bubble + screenshots
   await viewport(devA, 820, 1180);
