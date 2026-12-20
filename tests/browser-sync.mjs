@@ -9,6 +9,15 @@ const syncEndpoint = new URL(urlA).origin;
 const screenshotDir = process.argv[4] ?? '';
 const debug = 'http://127.0.0.1:9225';
 
+function isoPlus(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+const dueInit = isoPlus(1);
+const dueDevA = isoPlus(3);
+const dueDevB = isoPlus(5);
+
 async function tab() {
   const target = await (await fetch(debug + '/json/new?about:blank', { method: 'PUT' })).json();
   const socket = new WebSocket(target.webSocketDebuggerUrl);
@@ -100,7 +109,7 @@ try {
   await click(devA, '[data-action="new"]');
   await setVal(devA, '#task-title', '期末專案報告');
   await click(devA, '#event-form input[value="yes"]');
-  await setVal(devA, '#task-due', '2026-12-20');
+  await setVal(devA, '#task-due', dueInit);
   await setVal(devA, '#task-tags', '課業, 設計');
   await click(devA, 'dialog button[type="submit"]');
   await devA.wait('!document.querySelector("dialog").open');
@@ -196,12 +205,12 @@ try {
   await off(devB, true);
 
   await click(devA, '.q1 [data-action="edit"]');
-  await setVal(devA, '#task-due', '2026-12-22');
+  await setVal(devA, '#task-due', dueDevA);
   await click(devA, 'dialog button[type="submit"]');
   await devA.wait('!document.querySelector("dialog").open');
 
   await click(devB, '.q1 [data-action="edit"]');
-  await setVal(devB, '#task-due', '2026-12-24');
+  await setVal(devB, '#task-due', dueDevB);
   await click(devB, 'dialog button[type="submit"]');
   await devB.wait('!document.querySelector("dialog").open');
 
@@ -231,8 +240,8 @@ try {
     devA.js('import("./src/repository.js").then(m=>m.openRepository()).then(r=>r.read()).then(x=>x.state)'),
     devB.js('import("./src/repository.js").then(m=>m.openRepository()).then(r=>r.read()).then(x=>x.state)'),
   ]);
-  assert.equal(finalA.events.find(e => e.title === '期末專案報告').due, '2026-12-24');
-  assert.equal(finalB.events.find(e => e.title === '期末專案報告').due, '2026-12-24');
+  assert.equal(finalA.events.find(e => e.title === '期末專案報告').due, dueDevB);
+  assert.equal(finalB.events.find(e => e.title === '期末專案報告').due, dueDevB);
 
   // Verify Tier 1 features on Device A: Quick Capture (with recurrence), Quick Defer + Undo, Recurring completion spawn!
   // Also regression-test that 3s foreground auto-sync NEVER wipes active typing and immediately displays & auto-syncs to Device B!
