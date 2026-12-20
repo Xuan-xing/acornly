@@ -1,4 +1,4 @@
-export const defaultModel = 'gemini-flash-latest';
+export const defaultModel = 'gemini-2.5-flash-lite';
 
 export function parseSuggestion(text) {
   if (typeof text !== 'string') throw new Error('aiFormat');

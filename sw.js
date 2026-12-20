@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'pet-quadrant-shell:';
-const cacheName = CACHE_PREFIX + self.registration.scope + 'v22';
+const cacheName = CACHE_PREFIX + self.registration.scope + 'v23';
 const shell = [
   './', './index.html', './styles.css', './app.webmanifest',
   './assets/pet.svg', './assets/icon-192.png', './assets/icon-512.png',
@@ -14,7 +14,7 @@ const shell = [
 
 self.addEventListener('install', event => {
   const files = shell.map(url => new Request(new URL(url, self.registration.scope), { cache: 'reload' }));
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
