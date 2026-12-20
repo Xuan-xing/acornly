@@ -1052,7 +1052,8 @@ fieldset { border: 0; padding: 0; margin: 0; }
   .distribution { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sync-grid { grid-template-columns: 1fr; }
   .quick-capture-form { flex-wrap: wrap; }
-  .quick-capture-form button[type="submit"] { width: 100%; }
+  .quick-capture-input-wrap { flex: 1 0 100%; }
+  .quick-capture-form button { flex: 1 1 120px; }
 }
 
 @media (max-width: 580px) {

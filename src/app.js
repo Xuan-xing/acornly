@@ -1,6 +1,6 @@
 import * as rules from './domain.js';
 import { openRepository, readBackup, serializeBackup, storageScope } from './repository.js';
-import { defaultModel, providers } from './ai.js';
+import { defaultModel, parseTaskWithGemini, providers } from './ai.js';
 import { translate } from './i18n.js';
 import { checkBackupImages, compressPhoto, croppedPhoto, decodePhoto, defaultCrop, drawCrop } from './photo.js';
 import { geminiPortrait, imageModel, localPortrait, outfitBadgeMarkup, squirrelDrawing } from './avatar.js';
@@ -9,7 +9,7 @@ import { svgIcon } from './icons.js';
 import { animateRoomProp, LIGHTING_MODES, playFeedAnimation, renderPetRoomScene, showRoomBubble } from './scene.js';
 import { createOp, freshSyncState, hashDataUrl, reconcileReplica, resetSyncAfterRestore } from './sync-engine.js';
 import { runSyncCycle, supabaseRefresh, supabaseSignIn, validateEndpoint } from './sync-client.js';
-import { parseQuickInput } from './quick-parse.js';
+import { parseQuickInput, smartLocalParse } from './quick-parse.js';
 
 const main = document.querySelector('main');
 const dialog = document.querySelector('dialog');
@@ -342,6 +342,7 @@ function boardView() {
     icon('bolt', 15) + '<input id="quick-capture" type="text" maxlength="160" autocomplete="off" value="' + esc(quickDraft) + '" placeholder="' +
     esc(t('quickCapturePlaceholder')) + '"></div>' +
     '<button type="submit" class="primary compact">' + icon('plus', 14) + '<span>' + t('quickCaptureSubmit') + '</span></button>' +
+    '<button type="button" class="secondary compact ai-parse-btn" data-action="ai-quick-parse">' + icon('bolt', 14) + '<span>' + t('aiQuickParse') + '</span></button>' +
     '</form><div id="quick-preview" class="quick-preview" aria-live="polite"></div>' +
     '<div class="quick-templates" aria-label="' + esc(t('quickTemplatesLabel')) + '">' +
     '<span class="tag-quick-label">' + t('quickTemplatesLabel') + '</span>' +
@@ -1064,7 +1065,7 @@ function allUsedTags() {
   return [...map.values()].sort((a, b) => a.localeCompare(b, lang())).slice(0, 8);
 }
 
-function editEvent(task, preset = null, template = null) {
+function editEvent(task, preset = null, template = null, parseNotice = null) {
   const today = rules.localDate();
   const defaults = preset === 'q1' ? { important: true, due: today, days: 3 }
     : preset === 'q2' ? { important: true, due: addDays(today, 7), days: 3 }
@@ -1072,7 +1073,7 @@ function editEvent(task, preset = null, template = null) {
     : { important: false, due: '', days: 3 };
   const old = task ?? (template ? {
     title: template.title, details: template.details, important: template.important,
-    due: '', days: template.days, tags: [...template.tags], repeat: template.repeat ?? 'none', changes: [],
+    due: template.keepDue ? (template.due || '') : '', days: template.days, tags: [...template.tags], repeat: template.repeat ?? 'none', changes: [],
   } : { title: '', details: '', ...defaults, changes: [], tags: [] });
   const changes = old.changes.length ? '<details class="changes"><summary>' + t('changes') + '</summary><ul>' +
     old.changes.slice().reverse().map(change => '<li>' + esc(labelDate(change.at.slice(0, 10))) + ' · ' +
@@ -1096,8 +1097,13 @@ function editEvent(task, preset = null, template = null) {
     ['', 'presetClear'],
   ].map(([val, key]) => '<button type="button" class="chip-btn" data-set-due="' + esc(val) + '">' + esc(t(key)) + '</button>').join('') + '</div>';
 
+  const parseBanner = parseNotice
+    ? '<div class="reward-preview ' + (parseNotice.source === 'gemini' ? 'is-acorn' : 'is-fragment') + '">' +
+      icon('bolt', 15) + '<span><strong>' + esc(t(parseNotice.labelKey)) + '</strong>' +
+      (parseNotice.reason ? ' · ' + esc(parseNotice.reason) : '') + '</span></div>'
+    : '';
   openDialog(task ? 'edit' : 'newEvent',
-    '<form id="event-form" novalidate><div class="dialog-body"><label for="task-title">' + t('title') +
+    '<form id="event-form" novalidate><div class="dialog-body">' + parseBanner + '<label for="task-title">' + t('title') +
     '</label><input id="task-title" name="title" value="' + esc(old.title) + '" maxlength="120" required placeholder="' +
     t('titlePlaceholder') + '" data-initial-focus><label for="task-details">' + t('details') +
     '</label><textarea id="task-details" name="details" maxlength="1000" rows="2">' + esc(old.details) +
@@ -1236,7 +1242,7 @@ function setupAi(form, preview) {
     request = controller;
     ask.disabled = true;
     result.textContent = t('aiLooking');
-    const timer = setTimeout(() => controller.abort(), 25_000);
+    const timer = setTimeout(() => controller.abort(), 8000);
     try {
       const suggestion = await providers[mode]({
         title: title.trim(), due, today: rules.localDate(), language: lang(), apiKey, model: aiModel || defaultModel, signal: controller.signal,
@@ -1482,6 +1488,46 @@ function renderQuickPreview(raw) {
     (parsed.due ? '<span class="badge soft-muted">' + esc(labelDate(parsed.due)) + '</span>' : '') +
     (parsed.repeat !== 'none' ? '<span class="repeat-chip">' + icon('repeat', 11) + esc(t(repeatLabelKey(parsed.repeat))) + '</span>' : '') +
     parsed.tags.map(tag => '<span class="task-tag-btn">' + esc(tag) + '</span>').join('');
+}
+
+async function runQuickAiParse() {
+  const input = main.querySelector('#quick-capture');
+  const btn = main.querySelector('[data-action="ai-quick-parse"]');
+  if (!input || busy) return;
+  const raw = input.value.trim();
+  if (!raw) { report(new Error('titleError')); input.focus(); return; }
+  const today = rules.localDate();
+  const useCloud = aiMode === 'gemini' && Boolean(apiKey) && navigator.onLine;
+  if (btn) { btn.disabled = true; btn.querySelector('span').textContent = t('aiQuickParsing'); }
+  try {
+    let parsed = null;
+    let notice = null;
+    if (useCloud) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8_000);
+      try {
+        parsed = await parseTaskWithGemini({
+          text: raw, today, language: lang(), apiKey, model: aiModel || defaultModel, signal: controller.signal,
+        });
+        notice = { source: 'gemini', labelKey: 'aiParsedGemini', reason: parsed.reason };
+      } catch {
+        parsed = smartLocalParse(raw, today, lang());
+        notice = { source: 'fallback', labelKey: 'aiParsedFallback', reason: parsed?.reason || '' };
+      } finally {
+        clearTimeout(timer);
+      }
+    } else {
+      parsed = smartLocalParse(raw, today, lang());
+      notice = { source: 'local', labelKey: 'aiParsedLocal', reason: parsed?.reason || '' };
+    }
+    if (!parsed) { report(new Error('titleError')); return; }
+    quickDraft = '';
+    input.value = '';
+    renderQuickPreview('');
+    editEvent(null, null, { ...parsed, keepDue: true }, notice);
+  } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.querySelector('span').textContent = t('aiQuickParse'); }
+  }
 }
 
 function submitQuickCapture() {
@@ -1891,6 +1937,7 @@ function handleAction(action, task, value, idAttr) {
   switch (action) {
     case 'new': editEvent(); break;
     case 'new-in': editEvent(null, value); break;
+    case 'ai-quick-parse': runQuickAiParse(); break;
     case 'duplicate': if (task) editEvent(null, null, task); break;
     case 'use-template': {
       quickDraft = value || '';

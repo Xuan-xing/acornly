@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as rules from '../src/domain.js';
 import { readBackup, serializeBackup } from '../src/repository.js';
-import { parseQuickInput } from '../src/quick-parse.js';
+import { parseQuickInput, smartLocalParse } from '../src/quick-parse.js';
 
 test('Quick Capture parses bilingual shorthand: tags, dates, importance, and recurrence', () => {
   const today = '2026-12-19';
@@ -71,4 +71,17 @@ test('Recurring task rules clamp month-end dates, preserve v3 backup compatibili
   const blob = serializeBackup(state);
   const parsed = readBackup(await blob.text());
   assert.deepEqual(parsed, state);
+});
+
+test('smartLocalParse handles natural dates (12/21, 12月21日, 下週三), importance cues, and tags offline', () => {
+  const a = smartLocalParse('12/21 記得上課', '2026-12-20');
+  assert.equal(a.title, '記得上課');
+  assert.equal(a.due, '2026-12-21');
+  assert.equal(a.important, true);
+  assert.deepEqual(a.tags, ['課業']);
+
+  const b = smartLocalParse('12月25日交期末報告，記得順便錄製三分鐘介紹影片', '2026-12-20');
+  assert.equal(b.due, '2026-12-25');
+  assert.equal(b.important, true);
+  assert.ok(b.details.includes('錄製三分鐘介紹影片'));
 });

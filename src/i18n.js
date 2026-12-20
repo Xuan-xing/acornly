@@ -376,7 +376,12 @@ const messages = {
   "tplQuiz": ["每週小考", "Weekly quiz"],
   "tplErrand": ["生活採買", "Errand"],
   "tplAdmin": ["寄信／行政", "Email / admin"],
-  "rememberKeySession": ["僅在本次瀏覽器工作階段記住（關閉分頁即清除，絕不寫入備份）", "Remember for this tab session only (cleared on close, never backed up)"]
+  "rememberKeySession": ["僅在本次瀏覽器工作階段記住（關閉分頁即清除，絕不寫入備份）", "Remember for this tab session only (cleared on close, never backed up)"],
+  "aiQuickParse": ["AI 解析", "AI Parse"],
+  "aiQuickParsing": ["AI 解析中…", "Parsing…"],
+  "aiParsedGemini": ["Google Gemini 智慧解析", "Parsed by Google Gemini"],
+  "aiParsedFallback": ["本機智慧解析（Gemini 暫時忙碌或未連線，已自動接手）", "Smart local parse (Gemini busy/offline — auto fallback)"],
+  "aiParsedLocal": ["本機智慧解析（可於設定頁填入 Gemini 金鑰啟用雲端解析）", "Smart local parse (add a Gemini key in Settings for cloud AI)"]
 };
 
 export function translate(lang, key, replacements = {}) {
