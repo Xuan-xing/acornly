@@ -1513,9 +1513,10 @@ async function runQuickAiParse() {
           text: raw, today, language: lang(), apiKey, model: aiModel || defaultModel, signal: controller.signal,
         });
         notice = { source: 'gemini', labelKey: 'aiParsedGemini', reason: parsed.reason };
-      } catch {
+      } catch (err) {
         parsed = smartLocalParse(raw, today, lang());
-        notice = { source: 'fallback', labelKey: 'aiParsedFallback', reason: parsed?.reason || '' };
+        const detail = err?.detail || (err?.message === 'aiTimeout' ? 'timeout' : '');
+        notice = { source: 'fallback', labelKey: 'aiParsedFallback', reason: (parsed?.reason || '') + (detail ? ' [' + detail + ']' : '') };
       } finally {
         clearTimeout(timer);
       }
@@ -2119,12 +2120,37 @@ function handleAction(action, task, value, idAttr) {
       (async () => {
         const out = main.querySelector('#ai-test-result');
         if (out) { out.className = 'help muted'; out.textContent = t('aiTesting'); }
+        const renderModelChips = models => {
+          if (!out || !models?.length) return;
+          const wrap = document.createElement('div');
+          wrap.className = 'quick-chips';
+          models.forEach(m => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'chip-btn';
+            b.textContent = m;
+            b.addEventListener('click', () => {
+              aiModel = m;
+              syncAiFields();
+              main.querySelector('[data-action="ai-test"]')?.click();
+            });
+            wrap.append(b);
+          });
+          out.append(wrap);
+        };
         try {
           const res = await testGeminiConnection({ apiKey, model: aiModel || defaultModel });
-          const modelsHint = res.flashModels.length ? ' · ' + res.flashModels.join(', ') : '';
-          if (out) { out.className = 'help'; out.textContent = t('aiTestOk', { ms: res.ms, model: res.model }) + modelsHint; }
+          if (out) {
+            out.className = 'help';
+            out.textContent = t('aiTestOk', { ms: res.ms, model: res.model });
+            renderModelChips(res.flashModels);
+          }
         } catch (error) {
-          if (out) { out.className = 'help form-error'; out.textContent = errorText(error); }
+          if (out) {
+            out.className = 'help form-error';
+            out.textContent = errorText(error);
+            renderModelChips(error.flashModels);
+          }
         }
       })();
       break;

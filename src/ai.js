@@ -157,9 +157,9 @@ export async function testGeminiConnection({ apiKey, model = defaultModel }) {
   if (listRes.ok) {
     const listData = await listRes.json().catch(() => ({}));
     flashModels = (listData.models ?? [])
-      .filter(m => m.supportedGenerationMethods?.includes('generateContent') && /flash/i.test(m.name || ''))
+      .filter(m => m.supportedGenerationMethods?.includes('generateContent') && /(flash|lite)/i.test(m.name || ''))
       .map(m => String(m.name).replace(/^models\//, ''))
-      .slice(0, 6);
+      .slice(0, 8);
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
@@ -168,6 +168,9 @@ export async function testGeminiConnection({ apiKey, model = defaultModel }) {
       title: 'Test', due: '', today: '2026-12-20', language: 'en', apiKey, model, signal: controller.signal,
     });
     return { ok: true, ms: Date.now() - start, model, flashModels };
+  } catch (error) {
+    error.flashModels = flashModels;
+    throw error;
   } finally {
     clearTimeout(timer);
   }
