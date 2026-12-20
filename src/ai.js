@@ -38,6 +38,7 @@ export const providers = {
               required: ['important', 'days', 'reason'],
             },
             maxOutputTokens: 768,
+            ...(/(2\.5|latest)/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
           },
         }),
       });

@@ -975,7 +975,7 @@ function editPet() {
     work = request;
     notice.textContent = t('portraitWorking');
     refresh();
-    const timer = cloud ? setTimeout(() => request.abort(), 45_000) : null;
+    const timer = cloud ? setTimeout(() => request.abort(), 60_000) : null;
     try {
       const square = croppedPhoto(reference, crop);
       const image = await (cloud ? geminiPortrait({ reference: square, apiKey, model: portraitModel || imageModel, signal: request.signal })
@@ -1236,7 +1236,7 @@ function setupAi(form, preview) {
     request = controller;
     ask.disabled = true;
     result.textContent = t('aiLooking');
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), 25_000);
     try {
       const suggestion = await providers[mode]({
         title: title.trim(), due, today: rules.localDate(), language: lang(), apiKey, model: aiModel || defaultModel, signal: controller.signal,
