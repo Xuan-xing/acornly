@@ -1,4 +1,4 @@
-export const defaultModel = 'gemini-2.5-flash-lite';
+export const defaultModel = 'gemini-flash-latest';
 
 export function parseSuggestion(text) {
   if (typeof text !== 'string') throw new Error('aiFormat');
@@ -38,11 +38,17 @@ export const providers = {
               required: ['important', 'days', 'reason'],
             },
             maxOutputTokens: 768,
-            ...(/(2\.5|latest)/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
           },
         }),
       });
-      if (!response.ok) throw new Error('aiNetwork');
+      if (!response.ok) {
+        const text = typeof response.text === 'function' ? await response.text().catch(() => '') : '';
+        let reason = '';
+        try { reason = JSON.parse(text)?.error?.message || ''; } catch {}
+        const err = new Error('aiNetwork');
+        if (response.status) err.detail = 'HTTP ' + response.status + (reason ? ': ' + reason.slice(0, 140) : '');
+        throw err;
+      }
       const data = await response.json();
       return parseSuggestion(data.candidates?.[0]?.content?.parts?.find(part => !part.thought)?.text);
     } catch (error) {
