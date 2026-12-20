@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'pet-quadrant-shell:';
-const cacheName = CACHE_PREFIX + self.registration.scope + 'v26';
+const cacheName = CACHE_PREFIX + self.registration.scope + 'v27';
 const shell = [
   './', './index.html', './styles.css', './app.webmanifest',
   './assets/pet.svg', './assets/icon-192.png', './assets/icon-512.png',

@@ -1,6 +1,6 @@
 import * as rules from './domain.js';
 import { openRepository, readBackup, serializeBackup, storageScope } from './repository.js';
-import { defaultModel, parseTaskWithGemini, providers } from './ai.js';
+import { defaultModel, parseTaskWithGemini, providers, testGeminiConnection } from './ai.js';
 import { translate } from './i18n.js';
 import { checkBackupImages, compressPhoto, croppedPhoto, decodePhoto, defaultCrop, drawCrop } from './photo.js';
 import { geminiPortrait, imageModel, localPortrait, outfitBadgeMarkup, squirrelDrawing } from './avatar.js';
@@ -651,7 +651,10 @@ function settingsView() {
       ' autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="key-note">' +
       '<label class="checkbox-row"><input id="api-key-session" type="checkbox"' + (rememberKeyInSession ? ' checked' : '') +
       '><span>' + t('rememberKeySession') + '</span></label>' +
-      '<p id="key-note" class="muted help">' + t('keyHint') + '</p>' + button('key-clear', 'clearKey') +
+      '<p id="key-note" class="muted help">' + t('keyHint') + '</p><div class="actions">' +
+      button('ai-test', 'aiTestBtn', { kind: 'secondary compact', iconName: 'bolt' }) +
+      button('key-clear', 'clearKey', { kind: 'quiet compact' }) + '</div>' +
+      '<p id="ai-test-result" class="help muted" role="status"></p>' +
       '<label for="ai-model">' + t('aiModelLabel') + '</label><input id="ai-model" type="text" maxlength="79"' +
       ' autocapitalize="none" spellcheck="false" placeholder="' + defaultModel + '">' +
       '<label for="portrait-model">' + t('imageModelLabel') + '</label><input id="portrait-model" type="text" maxlength="79"' +
@@ -1504,7 +1507,7 @@ async function runQuickAiParse() {
     let notice = null;
     if (useCloud) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8_000);
+      const timer = setTimeout(() => controller.abort(), 12_000);
       try {
         parsed = await parseTaskWithGemini({
           text: raw, today, language: lang(), apiKey, model: aiModel || defaultModel, signal: controller.signal,
@@ -2112,6 +2115,19 @@ function handleAction(action, task, value, idAttr) {
       }
       break;
     case 'export': exportBackup(); break;
+    case 'ai-test':
+      (async () => {
+        const out = main.querySelector('#ai-test-result');
+        if (out) { out.className = 'help muted'; out.textContent = t('aiTesting'); }
+        try {
+          const res = await testGeminiConnection({ apiKey, model: aiModel || defaultModel });
+          const modelsHint = res.flashModels.length ? ' · ' + res.flashModels.join(', ') : '';
+          if (out) { out.className = 'help'; out.textContent = t('aiTestOk', { ms: res.ms, model: res.model }) + modelsHint; }
+        } catch (error) {
+          if (out) { out.className = 'help form-error'; out.textContent = errorText(error); }
+        }
+      })();
+      break;
     case 'key-clear': apiKey = ''; rememberKeyInSession = false; persistSessionKey(); syncAiFields(); renderPage(); say('keyCleared'); break;
     case 'sync-copy-link':
       (async () => {

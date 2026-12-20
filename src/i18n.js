@@ -381,7 +381,10 @@ const messages = {
   "aiQuickParsing": ["AI 解析中…", "Parsing…"],
   "aiParsedGemini": ["Google Gemini 智慧解析", "Parsed by Google Gemini"],
   "aiParsedFallback": ["本機智慧解析（Gemini 暫時忙碌或未連線，已自動接手）", "Smart local parse (Gemini busy/offline — auto fallback)"],
-  "aiParsedLocal": ["本機智慧解析（可於設定頁填入 Gemini 金鑰啟用雲端解析）", "Smart local parse (add a Gemini key in Settings for cloud AI)"]
+  "aiParsedLocal": ["本機智慧解析（可於設定頁填入 Gemini 金鑰啟用雲端解析）", "Smart local parse (add a Gemini key in Settings for cloud AI)"],
+  "aiTestBtn": ["測試連線", "Test connection"],
+  "aiTesting": ["正在測試 Gemini 連線…", "Testing Gemini connection…"],
+  "aiTestOk": ["Gemini 連線成功（{ms} ms，模型：{model}）", "Gemini connected ({ms} ms, model: {model})"]
 };
 
 export function translate(lang, key, replacements = {}) {
