@@ -490,19 +490,22 @@ button[aria-disabled="true"], button:disabled { opacity: 0.54; cursor: default; 
 .task.is-overdue { border-left: 3px solid var(--danger); padding-left: 10px; margin-left: -4px; }
 .task-swipe-bg {
   position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: flex-end;
+  display: flex; align-items: center;
   padding: 0 18px;
-  background: #3B7D5D;
   color: #FFFDF9;
   font-size: 0.85rem; font-weight: 700;
   pointer-events: none;
   opacity: 0;
   transition: opacity 120ms ease, background-color 140ms ease;
 }
-.task.is-swiping .task-swipe-bg,
-.task.is-swipe-committing .task-swipe-bg { opacity: 1; }
-.task.is-swipe-ready .task-swipe-bg,
-.task.is-swipe-committing .task-swipe-bg { background: #1F6E49; }
+.task-swipe-bg.is-done { justify-content: flex-end; background: #3B7D5D; }
+.task-swipe-bg.is-trash { justify-content: flex-start; background: #C85245; }
+.task.is-swiping-left .task-swipe-bg.is-done { opacity: 1; }
+.task.is-swiping-right .task-swipe-bg.is-trash { opacity: 1; }
+.task.is-swiping-left.is-swipe-ready .task-swipe-bg.is-done,
+.task.is-swiping-left.is-swipe-committing .task-swipe-bg.is-done { background: #1F6E49; }
+.task.is-swiping-right.is-swipe-ready .task-swipe-bg.is-trash,
+.task.is-swiping-right.is-swipe-committing .task-swipe-bg.is-trash { background: #B83A2D; }
 .task-swipe-label { display: inline-flex; align-items: center; gap: 6px; letter-spacing: 0.02em; }
 .task-surface {
   position: relative; z-index: 1;

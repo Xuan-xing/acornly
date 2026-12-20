@@ -271,7 +271,9 @@ function taskCard(task, draggable = false) {
     : '';
   return '<li class="task' + (isOverdue ? ' is-overdue' : '') + '" data-swipe-id="' + esc(task.id) + '"' +
     (draggable ? ' data-task-id="' + esc(task.id) + '"' : '') + '>' +
-    '<div class="task-swipe-bg" aria-hidden="true"><span class="task-swipe-label">' +
+    '<div class="task-swipe-bg is-trash" aria-hidden="true"><span class="task-swipe-label">' +
+    icon('trash', 16) + '<span class="task-swipe-trash-text">' + esc(t('swipeTrash')) + '</span></span></div>' +
+    '<div class="task-swipe-bg is-done" aria-hidden="true"><span class="task-swipe-label">' +
     icon('check', 16) + '<span class="task-swipe-text">' + esc(t('swipeComplete')) + '</span></span></div>' +
     '<div class="task-surface' + (draggable ? ' has-grip' : '') + '">' + grip +
     '<div class="task-body">' +
@@ -1275,6 +1277,39 @@ function setupAi(form, preview) {
       if (request === controller) { request = null; ask.disabled = false; }
     }
   });
+}
+
+function quickTrashTask(task) {
+  if (!task || task.completion || task.trashedAt || busy) return;
+  const trashedId = task.id;
+  commitSynced(
+    data => rules.moveToTrash(data, trashedId),
+    ({ after, syncState: s }) => {
+      if (s.config?.mode === 'off') return;
+      const ev = after.events.find(e => e.id === trashedId);
+      s.outbox.push(createOp({
+        deviceId: s.deviceId, kind: 'event.trash', entityId: trashedId,
+        baseRev: s.revs?.[trashedId]?.rev ?? 0,
+        payload: { trashedAt: ev?.trashedAt },
+      }));
+    },
+    'trashed',
+    undefined,
+    undefined,
+    () => () => {
+      commitSynced(
+        data => rules.restoreEvent(data, trashedId),
+        ({ syncState: s }) => {
+          if (s.config?.mode === 'off') return;
+          s.outbox.push(createOp({
+            deviceId: s.deviceId, kind: 'event.restore', entityId: trashedId,
+            baseRev: s.revs?.[trashedId]?.rev ?? 0,
+          }));
+        },
+        'restored',
+      );
+    },
+  );
 }
 
 function quickCompleteTask(task) {
@@ -2297,7 +2332,7 @@ main.addEventListener('submit', event => {
   }
 });
 
-// Swipe-left-to-complete gesture on task cards (touch + mouse pointer, skips photo dialog)
+// Bidirectional swipe gestures on task cards: left = quick complete, right = move to trash (with 6.5s Undo)
 let swipeState = null;
 let suppressSwipeClickUntil = 0;
 
@@ -2312,12 +2347,13 @@ main.addEventListener('pointerdown', event => {
     pointerId: event.pointerId,
     li,
     surface,
-    bg: li.querySelector('.task-swipe-bg'),
-    label: li.querySelector('.task-swipe-text'),
+    doneLabel: li.querySelector('.task-swipe-text'),
+    trashLabel: li.querySelector('.task-swipe-trash-text'),
     taskId: li.dataset.swipeId,
     startX: event.clientX,
     startY: event.clientY,
     dx: 0,
+    dir: null,
     locked: false,
     aborted: false,
     width: li.getBoundingClientRect().width || 280,
@@ -2333,21 +2369,28 @@ main.addEventListener('pointermove', event => {
       swipeState.aborted = true;
       return;
     }
-    if (dx < -14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
       swipeState.locked = true;
-      swipeState.li.classList.add('is-swiping');
+      swipeState.dir = dx < 0 ? 'left' : 'right';
+      swipeState.li.classList.add('is-swiping', swipeState.dir === 'left' ? 'is-swiping-left' : 'is-swiping-right');
       try { swipeState.surface.setPointerCapture(event.pointerId); } catch {}
     } else {
       return;
     }
   }
-  const clamped = Math.min(0, Math.max(-swipeState.width, dx));
+  const clamped = swipeState.dir === 'left'
+    ? Math.min(0, Math.max(-swipeState.width, dx))
+    : Math.max(0, Math.min(swipeState.width, dx));
   swipeState.dx = clamped;
   swipeState.surface.style.transform = 'translateX(' + Math.round(clamped) + 'px)';
   const threshold = Math.max(96, swipeState.width * 0.45);
   const ready = Math.abs(clamped) >= threshold;
   swipeState.li.classList.toggle('is-swipe-ready', ready);
-  if (swipeState.label) swipeState.label.textContent = t(ready ? 'swipeRelease' : 'swipeComplete');
+  if (swipeState.dir === 'left' && swipeState.doneLabel) {
+    swipeState.doneLabel.textContent = t(ready ? 'swipeRelease' : 'swipeComplete');
+  } else if (swipeState.dir === 'right' && swipeState.trashLabel) {
+    swipeState.trashLabel.textContent = t(ready ? 'swipeTrashRelease' : 'swipeTrash');
+  }
 });
 
 function endSwipe(event, cancelled = false) {
@@ -2358,18 +2401,21 @@ function endSwipe(event, cancelled = false) {
   suppressSwipeClickUntil = Date.now() + 260;
   cur.li.classList.remove('is-swiping');
   const threshold = Math.max(96, cur.width * 0.45);
-  const shouldFinish = !cancelled && Math.abs(cur.dx) >= threshold;
-  if (shouldFinish) {
+  const triggered = !cancelled && Math.abs(cur.dx) >= threshold;
+  if (triggered) {
     cur.li.classList.add('is-swipe-committing');
-    cur.surface.style.transform = 'translateX(-100%)';
+    cur.surface.style.transform = cur.dir === 'left' ? 'translateX(-100%)' : 'translateX(100%)';
     const targetTask = currentEvent(cur.taskId);
     setTimeout(() => {
-      if (targetTask) quickCompleteTask(targetTask);
+      if (!targetTask) return;
+      if (cur.dir === 'left') quickCompleteTask(targetTask);
+      else quickTrashTask(targetTask);
     }, 170);
   } else {
-    cur.li.classList.remove('is-swipe-ready');
+    cur.li.classList.remove('is-swipe-ready', 'is-swiping-left', 'is-swiping-right');
     cur.surface.style.transform = '';
-    if (cur.label) cur.label.textContent = t('swipeComplete');
+    if (cur.doneLabel) cur.doneLabel.textContent = t('swipeComplete');
+    if (cur.trashLabel) cur.trashLabel.textContent = t('swipeTrash');
   }
 }
 

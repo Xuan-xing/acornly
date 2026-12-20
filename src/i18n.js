@@ -384,7 +384,9 @@ const messages = {
   "aiParsedLocal": ["本機智慧解析（可於設定頁填入 Gemini 金鑰啟用雲端解析）", "Smart local parse (add a Gemini key in Settings for cloud AI)"],
   "aiTestBtn": ["測試連線", "Test connection"],
   "aiTesting": ["正在測試 Gemini 連線…", "Testing Gemini connection…"],
-  "aiTestOk": ["Gemini 連線成功（{ms} ms，模型：{model}）", "Gemini connected ({ms} ms, model: {model})"]
+  "aiTestOk": ["Gemini 連線成功（{ms} ms，模型：{model}）", "Gemini connected ({ms} ms, model: {model})"],
+  "swipeTrash": ["右滑刪除", "Swipe to trash"],
+  "swipeTrashRelease": ["放開移至垃圾桶", "Release to move to trash"]
 };
 
 export function translate(lang, key, replacements = {}) {

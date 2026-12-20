@@ -282,6 +282,22 @@ try {
   })()`);
   await devA.wait('!document.querySelector("dialog").open && !(' + q('.q4') + '?.textContent.includes("左滑快速完成測試"))');
 
+  // Verify swipe-right-to-trash moves task to trash with Undo toast, and Undo restores it!
+  await setVal(devA, '#quick-capture', '右滑刪除測試');
+  await devA.js('document.querySelector("#quick-capture-form").requestSubmit()');
+  await devA.wait(q('.q4') + '.textContent.includes("右滑刪除測試")');
+  await devA.js(`(() => {
+    const li = [...document.querySelectorAll('.q4 .task[data-swipe-id]')].find(el => el.textContent.includes('右滑刪除測試'));
+    const surface = li.querySelector('.task-surface');
+    const r = li.getBoundingClientRect();
+    surface.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 10, pointerType: 'touch', clientX: r.left + 16, clientY: r.top + 16 }));
+    surface.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 10, pointerType: 'touch', clientX: r.right - 12, clientY: r.top + 16 }));
+    surface.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 10, pointerType: 'touch', clientX: r.right - 12, clientY: r.top + 16 }));
+  })()`);
+  await devA.wait('!(' + q('.q4') + '?.textContent.includes("右滑刪除測試")) && !!' + q('#status [data-action="undo"]'));
+  await click(devA, '#status [data-action="undo"]');
+  await devA.wait(q('.q4') + '.textContent.includes("右滑刪除測試")');
+
   // Verify quick template chip populates #quick-capture
   await click(devA, '[data-action="use-template"]');
   await devA.wait(q('#quick-capture') + '.value.length > 0');
